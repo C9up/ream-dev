@@ -22,6 +22,7 @@ allowBuilds:
   better-sqlite3: true
   bufferutil: true
   esbuild: true
+  protobufjs: false
   utf-8-validate: true
 
 # How long a published version waits before this workspace installs it, in
