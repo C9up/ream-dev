@@ -11,6 +11,17 @@ if [ "$NODE_MAJOR" -lt 22 ]; then
   exit 1
 fi
 
+# Some packages depend on each other on purpose (inker ↔ rosetta and ream ↔
+# quasar, through dev and peer dependencies), and pnpm refuses a recursive run
+# over a cycle with ERR_PNPM_TASK_CYCLE before running a single script. Inside
+# a cycle the order does not matter for these scripts; the rest stays sorted.
+export pnpm_config_ignore_workspace_cycles=true
+# A check must not change what it checks: with a lockfile behind the manifests,
+# pnpm would otherwise install and rewrite pnpm-lock.yaml before the first
+# script. `error` is not an option here: the platform packages of an unreleased
+# native package are not on npm yet, so the lockfile is never frozen-valid.
+export pnpm_config_verify_deps_before_run=false
+
 echo "[quality] lint packages"
 pnpm -r --filter './packages/*' --if-present run lint
 
