@@ -136,3 +136,6 @@
 [submodule "packages/polaris"]
 	path = packages/polaris
 	url = git@github.com:C9up/polaris.git
+[submodule "packages/orbit-camera"]
+	path = packages/orbit-camera
+	url = git@github.com:C9up/orbit-camera.git
