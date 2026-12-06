@@ -23,29 +23,9 @@ unsound = "all"
 # reading it the other way has already been done once.
 #
 # To decide whether an entry can go: remove it, run `pnpm quality:rust`, and
-# see whether any workspace turns red. Both entries below were checked that
-# way -- rsa fails vellum and goldstone; paste fails ream-mcp.
+# see whether any workspace turns red. The paste entry below was checked that
+# way: it fails ream-mcp.
 ignore = [
-  # RUSTSEC-2023-0071 -- Marvin, a timing side channel in `rsa`'s private-key
-  # operation. Fixed in rsa 0.10.0, the constant-time rewrite on crypto-bigint.
-  # The root workspace and atlas resolve 0.10.0 (through sqlx-mysql) and are
-  # clear. The entry stays for the two workspaces still on the 0.9 line, which
-  # has no fixed release:
-  #
-  # vellum, which signs PDFs: `cms.rs` loads an `RsaPrivateKey` and runs the
-  # private-key operation the advisory is actually about, on a digest a caller
-  # can influence and repeat. Its signer BLINDS -- it hands `rsa` a generator
-  # through `RandomizedSigner` -- which reduces the exposure without closing
-  # it. What is accepted here is a residual risk, not a resolved finding, until
-  # vellum moves to rsa 0.10. A signer reachable from remote input (an HTTP
-  # signing endpoint, a queue a client can feed) wants an HSM, a remote signing
-  # service or an audited constant-time backend, not this exception.
-  #
-  # goldstone, through mail-auth, which only VERIFIES DKIM/ARC signatures: a
-  # public-key operation. Signing is a dev-dependency of its tests.
-  #
-  # Drop the entry when both resolve rsa >= 0.10.0.
-  { id = "RUSTSEC-2023-0071", reason = "rsa 0.9, fixed only in 0.10.0. vellum: a private-key operation, blinded in cms.rs - residual risk accepted until it moves to 0.10. goldstone: DKIM/ARC verification only (mail-auth). Root and atlas resolve 0.10.0" },
   # RUSTSEC-2024-0436 — `paste` is unmaintained. A proc-macro that pastes
   # identifiers together at compile time: it ships no runtime code, so an
   # unmaintained release is a maintenance risk rather than an exposure. It comes
