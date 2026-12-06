@@ -24,38 +24,28 @@ unsound = "all"
 #
 # To decide whether an entry can go: remove it, run `pnpm quality:rust`, and
 # see whether any workspace turns red. Both entries below were checked that
-# way — rsa fails the root, atlas and vellum; paste fails ream-mcp.
+# way -- rsa fails vellum and goldstone; paste fails ream-mcp.
 ignore = [
-  # RUSTSEC-2023-0071 — Marvin, a timing sidechannel in `rsa`'s private-key
-  # operation. TWO packages reach it, and only one of them for the reason this
-  # exception used to give.
-  #
-  # atlas, through `sqlx-mysql`, which uses it ONLY to encrypt the password
-  # during MySQL's `caching_sha2_password` handshake — a public-key operation,
-  # on data the attacker supplied in the first place.
+  # RUSTSEC-2023-0071 -- Marvin, a timing side channel in `rsa`'s private-key
+  # operation. Fixed in rsa 0.10.0, the constant-time rewrite on crypto-bigint.
+  # The root workspace and atlas resolve 0.10.0 (through sqlx-mysql) and are
+  # clear. The entry stays for the two workspaces still on the 0.9 line, which
+  # has no fixed release:
   #
   # vellum, which signs PDFs: `cms.rs` loads an `RsaPrivateKey` and runs the
   # private-key operation the advisory is actually about, on a digest a caller
-  # can influence and repeat. That is NOT covered by the sentence above, and
-  # writing it as if it were is how it stopped being looked at.
+  # can influence and repeat. Its signer BLINDS -- it hands `rsa` a generator
+  # through `RandomizedSigner` -- which reduces the exposure without closing
+  # it. What is accepted here is a residual risk, not a resolved finding, until
+  # vellum moves to rsa 0.10. A signer reachable from remote input (an HTTP
+  # signing endpoint, a queue a client can feed) wants an HSM, a remote signing
+  # service or an audited constant-time backend, not this exception.
   #
-  # vellum's signer BLINDS — it hands `rsa` a generator through
-  # `RandomizedSigner`, which is what the advisory's own mitigation amounts to
-  # while no fixed release exists. That REDUCES the exposure; it does not close
-  # it. `rsa` remains an affected version, the advisory recognises no fixed
-  # one, and RustCrypto/RSA#626 still tracks side channels in the padding
-  # modes. What is accepted here is a residual risk, not a resolved finding.
+  # goldstone, through mail-auth, which only VERIFIES DKIM/ARC signatures: a
+  # public-key operation. Signing is a dev-dependency of its tests.
   #
-  # Where that residual risk stops being acceptable: a signer reachable from
-  # remote input — an HTTP signing endpoint, a queue a client can feed — puts
-  # the timing of a private-key operation under an attacker's control and
-  # repetition. That deployment wants an HSM, a remote signing service or an
-  # audited constant-time backend, not this exception.
-  #
-  # Still live on rsa 0.10.0-rc.18, which is what sqlx-mysql 0.9 resolves to:
-  # the advisory says "No safe upgrade is available" because the constant-time
-  # rewrite has not shipped in any release. Reaching 0.10 did not close it.
-  { id = "RUSTSEC-2023-0071", reason = "atlas: public-key handshake only. vellum: a private-key operation, blinded in cms.rs — residual risk accepted, NOT closed; a remotely-reachable signer wants an HSM. No fixed release in any line" },
+  # Drop the entry when both resolve rsa >= 0.10.0.
+  { id = "RUSTSEC-2023-0071", reason = "rsa 0.9, fixed only in 0.10.0. vellum: a private-key operation, blinded in cms.rs - residual risk accepted until it moves to 0.10. goldstone: DKIM/ARC verification only (mail-auth). Root and atlas resolve 0.10.0" },
   # RUSTSEC-2024-0436 — `paste` is unmaintained. A proc-macro that pastes
   # identifiers together at compile time: it ships no runtime code, so an
   # unmaintained release is a maintenance risk rather than an exposure. It comes
