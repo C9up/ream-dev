@@ -15,7 +15,8 @@
  * A run cancelled because no hosted runner picked a job up is GitHub's
  * capacity, not the code: rerunning its failed jobs is enough.
  * Then the packages are grouped into waves: publish a wave, rerun, publish the
- * next.
+ * next. A package npm could not be asked about (registry unreachable, timeout:
+ * anything but a 404) is reported apart, and the script exits with 1.
  *
  *     node scripts/release-plan.mjs           # every package
  *     node scripts/release-plan.mjs --no-ci   # skip the GitHub lookups
@@ -40,6 +41,25 @@ async function attempt(command, args, cwd) {
     return stdout.trim()
   } catch {
     return undefined
+  }
+}
+
+/**
+ * What npm answers for `spec` (a name, or name@version): `{ version }`,
+ * `{ absent: true }` on a 404, or `{ error }` when the registry could not be
+ * asked (network, DNS, timeout, auth): no answer, not an absent package.
+ */
+async function npmView(spec) {
+  try {
+    // --prefer-online: a cached answer hid a version published minutes earlier.
+    const { stdout } = await run('npm', ['view', spec, 'version', '--prefer-online'], { cwd: '/' })
+    const version = stdout.trim()
+    return version ? { version } : { absent: true }
+  } catch (error) {
+    const stderr = typeof error.stderr === 'string' ? error.stderr : ''
+    const code = /npm error code (\S+)/.exec(stderr)?.[1]
+    if (code === 'E404') return { absent: true }
+    return { error: code ?? (error.message.split('\n')[0] || 'npm view failed') }
   }
 }
 
@@ -142,16 +162,19 @@ async function gitState(pkg) {
 }
 
 const packages = readPackages()
-// --prefer-online: a cached answer hid a version published minutes earlier.
 const npmVersions = await inBatches(packages, 8, async (pkg) => {
-  const latest = await attempt('npm', ['view', pkg.name, 'version', '--prefer-online'], '/')
-  const exact = latest === pkg.version ? latest : await attempt('npm', ['view', `${pkg.name}@${pkg.version}`, 'version', '--prefer-online'], '/')
-  return { latest: latest || undefined, published: exact === pkg.version }
+  const latest = await npmView(pkg.name)
+  if (latest.error) return { npmError: latest.error }
+  const exact = latest.version === pkg.version ? latest : await npmView(`${pkg.name}@${pkg.version}`)
+  if (exact.error) return { latest: latest.version, npmError: exact.error }
+  return { latest: latest.version, published: exact.version === pkg.version }
 })
 const byName = new Map(packages.map((pkg, i) => [pkg.name, { ...pkg, ...npmVersions[i] }]))
 
-const pending = [...byName.values()].filter((pkg) => !pkg.published && pkg.latest !== undefined)
-const neverPublished = [...byName.values()].filter((pkg) => pkg.latest === undefined)
+const unverified = [...byName.values()].filter((pkg) => pkg.npmError !== undefined)
+const verified = [...byName.values()].filter((pkg) => pkg.npmError === undefined)
+const pending = verified.filter((pkg) => !pkg.published && pkg.latest !== undefined)
+const neverPublished = verified.filter((pkg) => pkg.latest === undefined)
 const pendingNames = new Set(pending.map((pkg) => pkg.name))
 
 /** Siblings a package cannot pass CI without: npm does not have a version its range admits. */
@@ -161,6 +184,10 @@ for (const pkg of pending) {
   for (const { dep, range, section } of pkg.ranges) {
     const sibling = byName.get(dep)
     if (!sibling) continue
+    if (sibling.npmError !== undefined) {
+      pkg.impossible.push({ dep, range, section, unverified: sibling.npmError })
+      continue
+    }
     if (sibling.latest && satisfiesRange(range, sibling.latest)) continue
     if (pendingNames.has(dep) && satisfiesRange(range, sibling.version)) {
       if (!pkg.waits.some((w) => w.dep === dep && w.range === range)) {
@@ -197,7 +224,11 @@ function blockers(pkg) {
   const out = []
   if (pkg.impossible.length > 0) {
     for (const i of pkg.impossible) {
-      out.push(`${i.section}.${short(i.dep)} "${i.range}" admits neither npm ${i.npm} nor the workspace ${i.local}`)
+      out.push(
+        i.unverified === undefined
+          ? `${i.section}.${short(i.dep)} "${i.range}" admits neither npm ${i.npm} nor the workspace ${i.local}`
+          : `${i.section}.${short(i.dep)}: npm could not be asked (${i.unverified})`,
+      )
     }
   }
   if (!pkg.tagged) out.push(`no tag v${pkg.version}`)
@@ -241,3 +272,8 @@ if (neverPublished.length > 0) {
   console.log(`\nNever published (left out): ${neverPublished.map((pkg) => `${short(pkg.name)} ${pkg.version}`).join(', ')}`)
 }
 console.log('\nRerun after each publish: a wave only moves up once npm has what it waits for.')
+if (unverified.length > 0) {
+  console.log('\nCannot verify on npm (left out, this plan is incomplete):')
+  for (const pkg of unverified) console.log(`  ${short(pkg.name)} ${pkg.version} — ${pkg.npmError}`)
+  process.exit(1)
+}
