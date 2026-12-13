@@ -47,8 +47,10 @@ for ws in "${workspaces[@]}"; do
   echo "[rust] ${name}: test"
   (cd "$ROOT/$ws" && cargo test --workspace)
   if [ "$have_deny" = "1" ]; then
-    echo "[rust] ${name}: advisories"
-    (cd "$ROOT/$ws" && cargo deny --config "$ROOT/deny.toml" check advisories)
+    # The whole shared policy (advisories, licences, bans, sources), the same
+    # `cargo deny check` each package's CI runs over its generated copy.
+    echo "[rust] ${name}: cargo deny"
+    (cd "$ROOT/$ws" && cargo deny --config "$ROOT/deny.toml" check)
   fi
 done
 

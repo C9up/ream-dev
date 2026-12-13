@@ -5,6 +5,12 @@
 # packages were failing strict clippy at the same time and nothing said so.
 #
 # Run it with `pnpm quality:rust`, which walks every package workspace.
+#
+# This file is the only authored copy. Each Rust package repository carries a
+# generated `deny.toml` (a header plus this file, byte for byte) because its CI
+# checks out that repository alone: `pnpm deny:sync` rewrites the copies, and
+# `scripts/check-publish-gates.mjs` fails when one has drifted or when a
+# package's CI or weekly cargo-refresh workflow does not run `cargo deny check`.
 
 [advisories]
 # The same policy as every package's CI job, `cargo audit --deny warnings`:
@@ -75,6 +81,106 @@ allow = [
   "BSL-1.0",
   "OpenSSL",
 ]
+# Licences accepted for one crate only, never for the whole graph.
+exceptions = [
+  # The Mozilla root certificates, as data: a permissive licence written for
+  # data. atlas ships webpki-roots (sqlx's TLS) and accepts it in its own
+  # about.toml; webpki-root-certs reaches goldstone only through the wasm32
+  # target of rustls-platform-verifier, which goldstone does not build.
+  { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+  { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+  # libfuzzer-sys reaches prism through rav1e under `cfg(fuzzing)` only, so it
+  # is never compiled into the shipped binary. NCSA is a permissive, BSD-style
+  # licence (OSI approved).
+  { crate = "libfuzzer-sys", allow = ["NCSA"] },
+]
+
+# First-party crates with no licence of their own in their manifest.
+#
+# astrolabe is proprietary ("All rights reserved", `publish = false`): its
+# crates are not third-party code, so they are left out of the licence check.
+[licenses.private]
+ignore = true
+
+# The other first-party crates without a `license` field ship inside packages
+# released under MIT (the repository's LICENSE and package.json say so).
+# warden-engine also reaches ream and the root workspace as a git dependency
+# pinned to a warden tag. The lasting fix is `license = "MIT"` in each of these
+# manifests; an entry here can go once its crate carries one.
+[[licenses.clarify]]
+crate = "atom-engine-wasm"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "blackhole-engine"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "blackhole-engine-napi"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "chronos-engine-wasm"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "ream-test-core"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "ream-test-napi"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "inker-engine"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "inker-engine-napi"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "rover-template-engine"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "rover-template-engine-napi"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "sigil-engine"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "sigil-engine-napi"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "vellum-engine-napi"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "warden-engine"
+expression = "MIT"
+license-files = []
+
+[[licenses.clarify]]
+crate = "warden-engine-napi"
+expression = "MIT"
+license-files = []
 
 [sources]
 unknown-registry = "deny"

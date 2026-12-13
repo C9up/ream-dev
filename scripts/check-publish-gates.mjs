@@ -46,6 +46,16 @@
  *      publish job, and checked
  *      against Cargo.lock by `third-party-notices.mjs --check` in a job the
  *      publish waits for: MIT, BSD and ISC require the notice with every copy.
+ *  10. a Rust package whose workflows do not hold its Cargo.lock to the shared
+ *      cargo-deny policy (licences, bans, sources, advisories), or whose copy
+ *      of that policy has drifted. A package's CI checks out its own
+ *      repository alone, so it carries `deny.toml`, generated from ream-dev's
+ *      by `scripts/deny-sync.mjs`; it must be exactly what that script writes,
+ *      and every workflow that audits the lock (the CI's audit job, the weekly
+ *      cargo-refresh) must run `cargo deny check` over it with nothing
+ *      narrowed: every check kind, that config, no `--allow`. A refreshed lock
+ *      that brings in a crate under a licence nobody accepted then stops before
+ *      its branch is pushed, and again in the pull request's CI.
  *
  * What it cannot see: a verification step skipped by its own step-level `if:`
  * (a matrix leg that only builds is legitimate and looks the same).
@@ -56,6 +66,7 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { parse } from 'yaml'
+import { renderDenyCopy } from './deny-sync.mjs'
 
 const PACKAGES = 'packages'
 /** `owner/repo[/path]@<40 hex>` — the only way a third-party action is run. */
@@ -73,6 +84,14 @@ const DENIES_WARNINGS = /(?:--deny|-D)[\s=]+warnings\b/
  * on record, yanked checks off, a stale or unfetched database, a target filter.
  */
 const NARROWS = /--ignore\b|--no-yanked\b|--stale\b|--no-fetch\b|\s-n\b|--target-(?:os|arch)\b/
+/** A `cargo deny` invocation that runs `check`, to the end of its command line. */
+const CARGO_DENY_CHECK = /cargo\s+deny\b[^\n]*\bcheck\b[^\n]*/g
+/** The check kinds `cargo deny check` runs when it is given none. */
+const DENY_KINDS = ['advisories', 'bans', 'licenses', 'sources']
+/** Flags that loosen the policy from the command line. */
+const DENY_NARROWS = /\s(?:-A|--allow)\b|--exclude\b|--disable-fetch\b|--target\b/
+/** What every package's deny.toml must hold, byte for byte. */
+const DENY_COPY = renderDenyCopy()
 /** The only lines `.cargo/audit.toml` may hold once comments are set aside. */
 const AUDIT_TOML_LINE = /^(?:\[advisories\]|ignore\s*=\s*\[|"RUSTSEC-\d{4}-\d{4}",?|\])$/
 
@@ -139,6 +158,37 @@ function advisoryProblems(root, jobs, where) {
   }
   return [...problems, ...auditTomlProblems(root, where)]
 }
+/**
+ * (10) The shared cargo-deny policy: run in full by the workflow, over the
+ * package's generated copy of ream-dev's deny.toml.
+ */
+function denyPolicyProblems(jobs, where) {
+  const commands = runScripts(jobs).flatMap((run) => run.match(CARGO_DENY_CHECK) ?? [])
+  const full = commands.filter((command) => {
+    const args = command.replace(/^cargo\s+deny\s+/, '').split(/\s+/)
+    const config = args.findIndex((arg) => arg === '--config' || arg === '-c')
+    if (config !== -1 && !/^(?:\.\/)?deny\.toml$/.test(args[config + 1] ?? '')) return false
+    if (args.some((arg) => /^--config=/.test(arg) && !/^--config=(?:\.\/)?deny\.toml$/.test(arg))) return false
+    if (DENY_NARROWS.test(` ${command}`)) return false
+    const kinds = args.slice(args.indexOf('check') + 1).filter((arg) => /^[a-z]+$/.test(arg))
+    return kinds.length === 0 || kinds.includes('all') || DENY_KINDS.every((kind) => kinds.includes(kind))
+  })
+  if (full.length > 0) return []
+  return [
+    `${where}: Cargo.lock is not checked against the shared cargo-deny policy: run 'cargo deny check' (every check kind, over the package's deny.toml)`,
+  ]
+}
+
+/** (10) The package's copy of the policy, exactly as deny-sync.mjs writes it. */
+function denyCopyProblems(root, pkg) {
+  const path = join(root, 'deny.toml')
+  if (!existsSync(path)) return [`${pkg}: no deny.toml beside Cargo.lock: run 'pnpm deny:sync'`]
+  if (readFileSync(path, 'utf8') !== DENY_COPY) {
+    return [`${pkg}: deny.toml has drifted from ream-dev's deny.toml: edit the original and run 'pnpm deny:sync'`]
+  }
+  return []
+}
+
 /**
  * (8) The platform packages a package publishes beside itself: each pinned by
  * the main manifest at its exact version, and checked by the publish job.
@@ -254,6 +304,9 @@ const repositories = [
 ]
 
 for (const { pkg, root } of repositories) {
+  // (10) the package's copy of the shared cargo-deny policy.
+  if (root !== '.' && existsSync(join(root, 'Cargo.lock'))) problems.push(...denyCopyProblems(root, pkg))
+
   const dir = join(root, '.github', 'workflows')
   if (!existsSync(dir)) continue
 
@@ -279,6 +332,8 @@ for (const { pkg, root } of repositories) {
     // (6) the advisory gate, for every package that ships Rust.
     if (root !== '.' && existsSync(join(root, 'Cargo.lock'))) {
       problems.push(...advisoryProblems(root, jobs, where))
+      // (10) the shared policy, wherever the lock is audited.
+      problems.push(...denyPolicyProblems(jobs, where))
     }
 
     for (const [id, job] of Object.entries(jobs)) {
