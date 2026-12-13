@@ -42,3 +42,15 @@ function satisfiesCaret(range, version) {
   if (vMinor !== rMinor) return vMinor > rMinor
   return vPatch >= rPatch
 }
+
+/** -1, 0 or 1 as `a` is below, equal to or above `b` (MAJOR.MINOR.PATCH, prerelease ignored). */
+export function compareVersions(a, b) {
+  const pa = a.split(/[.+-]/).slice(0, 3).map(Number)
+  const pb = b.split(/[.+-]/).slice(0, 3).map(Number)
+  for (let i = 0; i < 3; i++) {
+    const x = pa[i] ?? 0
+    const y = pb[i] ?? 0
+    if (x !== y) return x < y ? -1 : 1
+  }
+  return 0
+}

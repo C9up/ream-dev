@@ -20,6 +20,7 @@
  *
  *     node scripts/release-plan.mjs           # every package
  *     node scripts/release-plan.mjs --no-ci   # skip the GitHub lookups
+ *     node scripts/release-plan.mjs --json    # every package, for a dashboard
  */
 
 import { execFile } from 'node:child_process'
@@ -27,12 +28,13 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { satisfiesRange } from './lib/semver.mjs'
+import { compareVersions, satisfiesRange } from './lib/semver.mjs'
 
 const run = promisify(execFile)
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const packagesDir = join(root, 'packages')
 const withCi = !process.argv.includes('--no-ci')
+const asJson = process.argv.includes('--json')
 
 /** Runs a command, answering its trimmed stdout, or `undefined` when it fails. */
 async function attempt(command, args, cwd) {
@@ -241,6 +243,47 @@ function blockers(pkg) {
     }
   }
   return out
+}
+
+/**
+ * Every package with its state, for a dashboard. Published packages are listed
+ * too, with the commits their checkout has on top of the release tag: work that
+ * will need a bump, or only CI and tracking changes that reach nothing on npm.
+ */
+if (asJson) {
+  const waveOf = new Map()
+  waves.forEach((wave, index) => {
+    for (const pkg of wave.packages ?? wave.cycle) waveOf.set(pkg.name, wave.cycle ? 'cycle' : index + 1)
+  })
+  const sinceTag = await inBatches([...byName.values()], 8, async (pkg) => {
+    const count = await attempt('git', ['rev-list', '--count', `v${pkg.version}..HEAD`], join(packagesDir, pkg.dir))
+    return count === undefined ? null : Number(count)
+  })
+  const report = [...byName.values()].map((pkg, index) => {
+    const wave = waveOf.get(pkg.name) ?? null
+    let state
+    if (pkg.npmError !== undefined) state = 'unverified'
+    else if (pkg.latest === undefined) state = 'never-published'
+    else if (compareVersions(pkg.latest, pkg.version) > 0) state = 'behind'
+    else if (pkg.published) state = 'published'
+    else if (wave === 1) state = blockers(pkg).length === 0 ? 'ready' : 'held'
+    else state = 'waiting'
+    return {
+      name: pkg.name,
+      dir: pkg.dir,
+      version: pkg.version,
+      npm: pkg.latest ?? null,
+      npmError: pkg.npmError ?? null,
+      state,
+      wave,
+      commitsSinceTag: sinceTag[index],
+      waits: (pkg.waits ?? []).map((w) => ({ dep: w.dep, range: w.range, npm: w.npm })),
+      blockers: state === 'held' ? blockers(pkg) : [],
+      ci: pkg.ci ?? null,
+    }
+  })
+  console.log(JSON.stringify({ at: new Date().toISOString(), ci: withCi, packages: report }, null, 2))
+  process.exit(unverified.length > 0 ? 1 : 0)
 }
 
 console.log(`Release plan — ${pending.length} package(s) ahead of npm\n`)
