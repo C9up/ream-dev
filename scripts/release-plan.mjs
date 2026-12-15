@@ -245,6 +245,10 @@ function blockers(pkg) {
   return out
 }
 
+// An exit code, not process.exit(): exiting cuts a report still queued for a
+// piped stdout (Python's subprocess, the dashboard) at 8 KiB.
+if (unverified.length > 0) process.exitCode = 1
+
 /**
  * Every package with its state, for a dashboard. Published packages are listed
  * too, with the commits their checkout has on top of the release tag: work that
@@ -283,40 +287,38 @@ if (asJson) {
     }
   })
   console.log(JSON.stringify({ at: new Date().toISOString(), ci: withCi, packages: report }, null, 2))
-  process.exit(unverified.length > 0 ? 1 : 0)
-}
-
-console.log(`Release plan — ${pending.length} package(s) ahead of npm\n`)
-waves.forEach((wave, index) => {
-  if (wave.cycle) {
-    console.log('Cycle — these wait on each other:')
-    for (const pkg of wave.cycle) console.log(`  ${short(pkg.name)} waits on ${pkg.waits.map((w) => short(w.dep)).join(', ')}`)
-    return
-  }
-  if (index === 0) {
-    const ready = wave.packages.filter((pkg) => blockers(pkg).length === 0)
-    const held = wave.packages.filter((pkg) => blockers(pkg).length > 0)
-    console.log('Publish now:')
-    for (const pkg of ready) console.log(`  ${short(pkg.name)} ${pkg.version}`)
-    if (ready.length === 0) console.log('  (nothing)')
-    if (held.length > 0) {
-      console.log('\nNo sibling missing, but not ready:')
-      for (const pkg of held) console.log(`  ${short(pkg.name)} ${pkg.version} — ${blockers(pkg).join('; ')}`)
+} else {
+  console.log(`Release plan — ${pending.length} package(s) ahead of npm\n`)
+  waves.forEach((wave, index) => {
+    if (wave.cycle) {
+      console.log('Cycle — these wait on each other:')
+      for (const pkg of wave.cycle) console.log(`  ${short(pkg.name)} waits on ${pkg.waits.map((w) => short(w.dep)).join(', ')}`)
+      return
     }
-  } else {
-    console.log(`\nThen, wave ${index + 1}:`)
-    for (const pkg of wave.packages) {
-      const waits = pkg.waits.map((w) => `${short(w.dep)} ${w.range} (npm ${w.npm})`).join(', ')
-      console.log(`  ${short(pkg.name)} ${pkg.version} — waits for ${waits}`)
+    if (index === 0) {
+      const ready = wave.packages.filter((pkg) => blockers(pkg).length === 0)
+      const held = wave.packages.filter((pkg) => blockers(pkg).length > 0)
+      console.log('Publish now:')
+      for (const pkg of ready) console.log(`  ${short(pkg.name)} ${pkg.version}`)
+      if (ready.length === 0) console.log('  (nothing)')
+      if (held.length > 0) {
+        console.log('\nNo sibling missing, but not ready:')
+        for (const pkg of held) console.log(`  ${short(pkg.name)} ${pkg.version} — ${blockers(pkg).join('; ')}`)
+      }
+    } else {
+      console.log(`\nThen, wave ${index + 1}:`)
+      for (const pkg of wave.packages) {
+        const waits = pkg.waits.map((w) => `${short(w.dep)} ${w.range} (npm ${w.npm})`).join(', ')
+        console.log(`  ${short(pkg.name)} ${pkg.version} — waits for ${waits}`)
+      }
     }
+  })
+  if (neverPublished.length > 0) {
+    console.log(`\nNever published (left out): ${neverPublished.map((pkg) => `${short(pkg.name)} ${pkg.version}`).join(', ')}`)
   }
-})
-if (neverPublished.length > 0) {
-  console.log(`\nNever published (left out): ${neverPublished.map((pkg) => `${short(pkg.name)} ${pkg.version}`).join(', ')}`)
-}
-console.log('\nRerun after each publish: a wave only moves up once npm has what it waits for.')
-if (unverified.length > 0) {
-  console.log('\nCannot verify on npm (left out, this plan is incomplete):')
-  for (const pkg of unverified) console.log(`  ${short(pkg.name)} ${pkg.version} — ${pkg.npmError}`)
-  process.exit(1)
+  console.log('\nRerun after each publish: a wave only moves up once npm has what it waits for.')
+  if (unverified.length > 0) {
+    console.log('\nCannot verify on npm (left out, this plan is incomplete):')
+    for (const pkg of unverified) console.log(`  ${short(pkg.name)} ${pkg.version} — ${pkg.npmError}`)
+  }
 }
