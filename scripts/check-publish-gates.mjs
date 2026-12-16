@@ -51,11 +51,10 @@
  *      of that policy has drifted. A package's CI checks out its own
  *      repository alone, so it carries `deny.toml`, generated from ream-dev's
  *      by `scripts/deny-sync.mjs`; it must be exactly what that script writes,
- *      and every workflow that audits the lock (the CI's audit job, the weekly
- *      cargo-refresh) must run `cargo deny check` over it with nothing
- *      narrowed: every check kind, that config, no `--allow`. A refreshed lock
- *      that brings in a crate under a licence nobody accepted then stops before
- *      its branch is pushed, and again in the pull request's CI.
+ *      and every workflow that audits the lock (the CI's audit job) must run
+ *      `cargo deny check` over it with nothing narrowed: every check kind, that
+ *      config, no `--allow`. A refreshed lock that brings in a crate under a
+ *      licence nobody accepted then stops in CI, before anything is published.
  *
  * What it cannot see: a verification step skipped by its own step-level `if:`
  * (a matrix leg that only builds is legitimate and looks the same).

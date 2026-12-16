@@ -5,8 +5,8 @@
  * `deny.toml` at the root of this repository is the policy: advisories,
  * licences, bans, sources. Each package is tested and published from its OWN
  * repository, whose CI checks out that repository alone, so `../../deny.toml`
- * does not exist there. The package's CI and its weekly cargo-refresh workflow
- * run `cargo deny check` against a copy at the package root instead.
+ * does not exist there. The package's CI runs `cargo deny check` against a
+ * copy at the package root instead.
  *
  * Nobody writes the copies: this script does, with a header saying so, and
  * `scripts/check-publish-gates.mjs` fails when one differs from what it would
