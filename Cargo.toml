@@ -18,7 +18,7 @@ members = [
 exclude = [
   "packages/ream-cli",
   # Standalone service with its own workspace and repository.
-  "services/voyager",
+  "services/voyager-worker",
 ]
 
 [workspace.package]
