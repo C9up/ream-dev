@@ -56,6 +56,13 @@
  *      config, no `--allow`. A refreshed lock that brings in a crate under a
  *      licence nobody accepted then stops in CI, before anything is published.
  *
+ * One job is let off rule 1, on the owner's decision: `darwin-test`. GitHub's
+ * macOS runners are scarce enough that these jobs were cancelled in the queue
+ * without running a step, and every publish waited on them. It is let off only
+ * where it runs on macOS and tests what `darwin-binaries` built on Linux, and
+ * where the publish waits for `darwin-binaries`. Accepted risk: a defect that
+ * only shows on macOS can reach npm before this job reports it.
+ *
  * What it cannot see: a verification step skipped by its own step-level `if:`
  * (a matrix leg that only builds is legitimate and looks the same).
  *
@@ -91,6 +98,9 @@ const DENY_KINDS = ['advisories', 'bans', 'licenses', 'sources']
 const DENY_NARROWS = /\s(?:-A|--allow)\b|--exclude\b|--disable-fetch\b|--target\b/
 /** What every package's deny.toml must hold, byte for byte. */
 const DENY_COPY = renderDenyCopy()
+/** The macOS test job a publish may go out without, and the job it must test. */
+const DARWIN_TEST = 'darwin-test'
+const DARWIN_BUILD = 'darwin-binaries'
 /** The only lines `.cargo/audit.toml` may hold once comments are set aside. */
 const AUDIT_TOML_LINE = /^(?:\[advisories\]|ignore\s*=\s*\[|"RUSTSEC-\d{4}-\d{4}",?|\])$/
 
@@ -382,7 +392,7 @@ for (const { pkg, root } of repositories) {
       // (1) the one that actually bit.
       const waitsFor = transitiveNeeds(jobs, id)
       const ungated = Object.entries(jobs)
-        .filter(([other, j]) => other !== id && !waitsFor.has(other) && VERIFIES.test(JSON.stringify(j)))
+        .filter(([other, j]) => other !== id && !waitsFor.has(other) && !mayRunLate(other, j, waitsFor) && VERIFIES.test(JSON.stringify(j)))
         .map(([other]) => other)
       if (ungated.length > 0) {
         problems.push(
@@ -391,6 +401,16 @@ for (const { pkg, root } of repositories) {
       }
     }
   }
+}
+
+/** Whether `job` is the macOS test of binaries the publish already waits for. */
+function mayRunLate(id, job, waitsFor) {
+  return (
+    id === DARWIN_TEST &&
+    /^macos-/.test(String(job?.['runs-on'] ?? '')) &&
+    [job?.needs ?? []].flat().includes(DARWIN_BUILD) &&
+    waitsFor.has(DARWIN_BUILD)
+  )
 }
 
 if (problems.length > 0) {

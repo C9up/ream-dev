@@ -1759,7 +1759,7 @@ importers:
         specifier: ^2.6.8
         version: 2.6.8
       '@c9up/prism':
-        specifier: ^0.1.5
+        specifier: ^0.1.10
         version: link:../prism
       '@c9up/ream':
         specifier: ^0.2.28
