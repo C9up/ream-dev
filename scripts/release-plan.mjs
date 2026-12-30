@@ -17,6 +17,8 @@
  * Then the packages are grouped into waves: publish a wave, rerun, publish the
  * next. A package npm could not be asked about (registry unreachable, timeout:
  * anything but a 404) is reported apart, and the script exits with 1.
+ * Last comes the documentation that can go online, now that npm serves what it
+ * describes (see lib/docs-plan.mjs).
  *
  *     node scripts/release-plan.mjs           # every package
  *     node scripts/release-plan.mjs --no-ci   # skip the GitHub lookups
@@ -28,6 +30,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { docsPlan, docsReport } from './lib/docs-plan.mjs'
 import { compareVersions, satisfiesRange } from './lib/semver.mjs'
 
 const run = promisify(execFile)
@@ -219,6 +222,18 @@ while (placed.size < pending.length) {
   waves.push({ packages: wave })
 }
 
+const docsDir = join(root, 'docs')
+const docs = existsSync(docsDir)
+  ? await docsPlan(
+      (args) => attempt('git', args, docsDir),
+      async (name) => {
+        const known = byName.get(name)
+        if (known === undefined) return npmView(name)
+        return known.npmError === undefined ? { version: known.latest } : { error: known.npmError }
+      },
+    )
+  : undefined
+
 const short = (name) => name.replace('@c9up/', '')
 
 /** What stands between a package of the first wave and its publish, if anything. */
@@ -286,7 +301,7 @@ if (asJson) {
       ci: pkg.ci ?? null,
     }
   })
-  console.log(JSON.stringify({ at: new Date().toISOString(), ci: withCi, packages: report }, null, 2))
+  console.log(JSON.stringify({ at: new Date().toISOString(), ci: withCi, packages: report, docs: docs ?? null }, null, 2))
 } else {
   console.log(`Release plan — ${pending.length} package(s) ahead of npm\n`)
   waves.forEach((wave, index) => {
@@ -316,6 +331,7 @@ if (asJson) {
   if (neverPublished.length > 0) {
     console.log(`\nNever published (left out): ${neverPublished.map((pkg) => `${short(pkg.name)} ${pkg.version}`).join(', ')}`)
   }
+  for (const line of docsReport(docs)) console.log(line)
   console.log('\nRerun after each publish: a wave only moves up once npm has what it waits for.')
   if (unverified.length > 0) {
     console.log('\nCannot verify on npm (left out, this plan is incomplete):')

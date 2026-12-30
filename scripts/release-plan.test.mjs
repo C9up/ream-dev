@@ -44,7 +44,9 @@ beforeAll(() => {
   workspace = mkdtempSync(join(tmpdir(), 'release-plan-'))
   mkdirSync(join(workspace, 'scripts', 'lib'), { recursive: true })
   copyFileSync(join(scriptsDir, 'release-plan.mjs'), join(workspace, 'scripts', 'release-plan.mjs'))
-  copyFileSync(join(scriptsDir, 'lib', 'semver.mjs'), join(workspace, 'scripts', 'lib', 'semver.mjs'))
+  for (const lib of ['docs-plan.mjs', 'semver.mjs']) {
+    copyFileSync(join(scriptsDir, 'lib', lib), join(workspace, 'scripts', 'lib', lib))
+  }
   for (const name of names) {
     const dir = join(workspace, 'packages', name.replace('@c9up/', ''))
     mkdirSync(dir, { recursive: true })
