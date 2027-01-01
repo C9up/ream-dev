@@ -908,6 +908,9 @@ importers:
       '@c9up/aurora':
         specifier: ^0.1.59
         version: link:../aurora
+      '@c9up/comet':
+        specifier: ^0.1.8
+        version: link:../comet
       '@tailwindcss/cli':
         specifier: ^4.3.3
         version: 4.3.3
