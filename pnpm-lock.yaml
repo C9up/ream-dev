@@ -1014,7 +1014,7 @@ importers:
         specifier: ^2.6.8
         version: 2.6.8
       '@c9up/aurora':
-        specifier: ^0.1.53
+        specifier: ^0.1.59
         version: link:../aurora
       '@c9up/photon':
         specifier: ^0.1.25
