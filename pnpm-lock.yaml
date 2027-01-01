@@ -906,7 +906,7 @@ importers:
         specifier: ^2.6.8
         version: 2.6.8
       '@c9up/aurora':
-        specifier: ^0.1.60
+        specifier: ^0.1.59
         version: link:../aurora
       '@tailwindcss/cli':
         specifier: ^4.3.3
